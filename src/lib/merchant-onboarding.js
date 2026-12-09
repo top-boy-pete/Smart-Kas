@@ -1,11 +1,9 @@
-import { supabase } from "./supabase.js";
 import {
   deleteMerchantCloudinaryAsset, isMerchantCloudinaryPublicId,
   uploadMerchantCloudinaryAsset,
 } from "./cloudinary.js";
 
 export const MERCHANT_POLICY_VERSION = "merchant-draft-2026-11-10-v1";
-export const MERCHANT_DOCUMENT_BUCKET = "merchant-verification";
 export const MERCHANT_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 const documentExtensions = {
@@ -26,7 +24,6 @@ export function validateMerchantDocuments({ identityFile, businessFile }, requir
 }
 
 export async function uploadMerchantDocuments(documents) {
-  if (!supabase) throw new Error("Secure merchant document storage is not configured.");
   validateMerchantDocuments(documents, false);
 
   const uploadedPaths = [];
@@ -62,15 +59,13 @@ export async function uploadMerchantDocuments(documents) {
 export async function removeMerchantDocuments(paths) {
   const existingPaths = paths.filter(Boolean);
   if (!existingPaths.length) return;
-  if (!supabase) throw new Error("Secure merchant document storage is not configured.");
   for (const path of existingPaths) {
     if (isMerchantCloudinaryPublicId(path)) {
       const kind = path.includes("/identity/") ? "identity" : path.includes("/business/") ? "business" : null;
       if (!kind) throw new Error("Invalid Cloudinary verification document identifier.");
       await deleteMerchantCloudinaryAsset(path, kind);
     } else {
-      const { error } = await supabase.storage.from(MERCHANT_DOCUMENT_BUCKET).remove([path]);
-      if (error) throw error;
+      throw new Error("Verification document reference is not a valid Cloudinary asset.");
     }
   }
 }

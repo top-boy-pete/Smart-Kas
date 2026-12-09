@@ -1,13 +1,7 @@
-import { supabase } from "./supabase.js";
-
-function requireSupabase() {
-  if (!supabase) throw new Error("Supabase is not configured.");
-  return supabase;
-}
+import { apiRequest } from "./api.js";
 
 export async function loadMerchantInsights() {
-  const { data, error } = await requireSupabase().rpc("merchant_list_own_insights");
-  if (error) throw error;
+  const data = await apiRequest("merchant/insights");
   return data.map(row => ({
     offerId: row.offer_id,
     productId: row.product_id,
@@ -29,8 +23,7 @@ export async function loadMerchantInsights() {
 }
 
 export async function loadMerchantQuestions() {
-  const { data, error } = await requireSupabase().rpc("merchant_list_own_questions");
-  if (error) throw error;
+  const data = await apiRequest("merchant/questions");
   return data.map(row => ({
     id: row.question_id,
     offerId: row.offer_id,
@@ -44,24 +37,21 @@ export async function loadMerchantQuestions() {
 }
 
 export async function askMerchantQuestion(offerId, question) {
-  const { error } = await requireSupabase().rpc("customer_ask_merchant_question", {
-    target_offer_id: offerId,
-    question_text: question.trim(),
+  await apiRequest("merchant/questions", {
+    method: "POST",
+    body: { offerId, question: question.trim() },
   });
-  if (error) throw error;
 }
 
 export async function answerMerchantQuestion(questionId, answer) {
-  const { error } = await requireSupabase().rpc("merchant_answer_customer_question", {
-    target_question_id: questionId,
-    answer_text: answer.trim(),
+  await apiRequest("merchant/questions/answer", {
+    method: "POST",
+    body: { questionId, answer: answer.trim() },
   });
-  if (error) throw error;
 }
 
 export async function loadCustomerMerchantQuestions() {
-  const { data, error } = await requireSupabase().rpc("customer_list_own_merchant_questions");
-  if (error) throw error;
+  const data = await apiRequest("customer/questions");
   return data.map(row => ({
     id: row.question_id,
     productName: row.product_name,

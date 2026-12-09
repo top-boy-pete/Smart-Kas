@@ -1,4 +1,4 @@
-import { supabase } from "./supabase.js";
+import { apiRequest } from "./api.js";
 import {
   deleteMerchantCloudinaryAsset, getMerchantCloudinaryImageUrl,
   isMerchantCloudinaryPublicId, uploadMerchantCloudinaryAsset,
@@ -13,11 +13,6 @@ const categorySlugs = {
   Protein: "protein",
   Household: "household",
 };
-
-function requireSupabase() {
-  if (!supabase) throw new Error("Supabase is not configured.");
-  return supabase;
-}
 
 function normalizeCategory(name) {
   const value = (name || "").toLowerCase();
@@ -34,9 +29,7 @@ function parseMerchantProduct(row) {
   const variant = row.variant_attributes || {};
   const imageUrl = isMerchantCloudinaryPublicId(row.image_path)
     ? getMerchantCloudinaryImageUrl(row.image_path)
-    : (row.image_path
-      ? requireSupabase().storage.from("merchant-product-images").getPublicUrl(row.image_path).data.publicUrl
-      : null);
+    : null;
   return {
     id: row.offer_id,
     productId: row.product_id,
@@ -52,6 +45,7 @@ function parseMerchantProduct(row) {
     price: Number(row.price_minor_units) / 100,
     stock: row.available_quantity,
     imagePath: row.image_path,
+    imageAssetId: row.image_asset_id,
     imageUrl,
     checked: "Live listing",
     seller: "Your verified stall",
@@ -61,14 +55,11 @@ function parseMerchantProduct(row) {
 }
 
 export async function loadMerchantProducts() {
-  const client = requireSupabase();
-  const { data, error } = await client.rpc("merchant_list_own_products");
-  if (error) throw error;
+  const data = await apiRequest("merchant/products");
   return data.map(parseMerchantProduct);
 }
 
 export async function saveMerchantProduct(userId, form, existingProduct) {
-  const client = requireSupabase();
   const photo = form.photo;
   let uploadedAsset = null;
   let saved = false;
@@ -81,32 +72,32 @@ export async function saveMerchantProduct(userId, form, existingProduct) {
 
     const categorySlug = categorySlugs[form.category];
     if (!categorySlug) throw new Error("Choose a valid product category.");
-    const { error } = await client.rpc("save_merchant_product", {
-      target_offer_id: existingProduct?.id || null,
-      product_name: form.name.trim(),
-      product_category_slug: categorySlug,
-      product_description: form.description.trim(),
-      product_brand: form.brand.trim(),
-      product_size: form.size.trim(),
-      product_origin: form.origin.trim(),
-      product_specifications: form.specifications.trim(),
-      product_condition: form.condition,
-      product_unit: form.unit.trim(),
-      product_image_path: uploadedAsset?.publicId || existingProduct?.imagePath || null,
-      offer_price_minor_units: Math.round(Number(form.price) * 100),
-      offer_available_quantity: Number(form.stock),
+    await apiRequest("merchant/products", {
+      method: "POST",
+      body: {
+        offerId: existingProduct?.id || null,
+        name: form.name.trim(),
+        category: form.category,
+        description: form.description.trim(),
+        brand: form.brand.trim(),
+        size: form.size.trim(),
+        origin: form.origin.trim(),
+        specifications: form.specifications.trim(),
+        condition: form.condition,
+        unit: form.unit.trim(),
+        imagePath: uploadedAsset?.publicId || existingProduct?.imagePath || null,
+        imageAssetId: uploadedAsset?.assetId || existingProduct?.imageAssetId || null,
+        priceMinorUnits: Math.round(Number(form.price) * 100),
+        availableQuantity: Number(form.stock),
+      },
     });
-    if (error) throw error;
     saved = true;
 
     if (uploadedAsset && existingProduct?.imagePath) {
       try {
         if (isMerchantCloudinaryPublicId(existingProduct.imagePath)) {
           await deleteMerchantCloudinaryAsset(existingProduct.imagePath, "product");
-        } else {
-          const { error: cleanupError } = await client.storage.from("merchant-product-images").remove([existingProduct.imagePath]);
-          if (cleanupError) throw cleanupError;
-        }
+        } else throw new Error("The previous product photo reference is not a valid Cloudinary asset.");
       } catch (cleanupError) {
         cleanupWarning = `Product saved, but old photo cleanup failed: ${cleanupError.message}`;
       }

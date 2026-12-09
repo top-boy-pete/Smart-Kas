@@ -1,3 +1,5 @@
+"use client";
+
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Bell, Bike, Check, ChevronDown, ChevronRight,
@@ -9,7 +11,6 @@ import {
   categories, formatNaira, readStored,
 } from "./data.js";
 import AdminView from "./AdminView.jsx";
-import { loadStaffRoles } from "./lib/admin.js";
 import { loadCustomerCart, mergeGuestCart, saveCustomerCart } from "./lib/cart.js";
 import { loadPublicProducts } from "./lib/catalog.js";
 import { createComplaint, loadCustomerComplaints } from "./lib/complaints.js";
@@ -29,10 +30,12 @@ import {
   MERCHANT_DOCUMENT_MAX_BYTES, MERCHANT_POLICY_VERSION,
   removeMerchantDocuments, uploadMerchantDocuments, validateMerchantDocuments,
 } from "./lib/merchant-onboarding.js";
-import { demoMode, loadAccountProfile, supabase, supabaseConfigured } from "./lib/supabase.js";
+import { apiRequest, authRequest } from "./lib/api.js";
+import { loadAccountProfile } from "./lib/backend.js";
+import { databaseConfigured, demoMode } from "./lib/runtime-config.js";
 import { useAppState, useAppStore } from "./store/app-store.js";
 
-useAppStore.getState().configureForEnvironment({ demoMode, supabaseConfigured });
+useAppStore.getState().configureForEnvironment({ demoMode, backendConfigured: databaseConfigured });
 
 const paymentMethods = [
   { id: "wallet", title: "Kasua wallet", detail: "Wallet balance" },
@@ -432,7 +435,7 @@ function MerchantProfilePage({ account, onResubmit }) {
         {error && <p className="form-error" role="alert">{error}</p>}
         <button className="primary-button wide-button" type="submit" disabled={busy}>{busy ? "Submitting securely..." : "Resubmit for review"}</button>
       </form>}
-      {needsChanges && demoMode && <p className="demo-safety-notice"><ShieldAlert size={16} /> Preview applications cannot be resubmitted. Use dummy data only; document verification requires a connected private Supabase project.</p>}
+      {needsChanges && demoMode && <p className="demo-safety-notice"><ShieldAlert size={16} /> Preview applications cannot be resubmitted. Use dummy data only; document verification requires a connected private backend.</p>}
       {rejected && <p className="fine-print">If you believe this decision is incorrect, contact Kasua support. You cannot resubmit a rejected application from this screen.</p>}
       <p className="fine-print">{demoMode ? "Preview mode does not securely store documents or verify identity. Use dummy data only." : "Your evidence is stored in a private bucket. Access is limited to your account and authorized merchant reviewers."}</p>
     </section>
@@ -698,14 +701,14 @@ function ShopView({ products, cart, onAdd, onAskQuestion, onQuantity, onCheckout
           {activeNavItem === "orders" && <CustomerOrdersPage accountName={accountName} isGuest={isGuest} purchaseHistory={purchaseHistory} order={order} onRefreshOrder={onRefreshOrder} onLogin={onLogin} onRegister={onRegister} demoMode={demoMode} />}
           {activeNavItem === "profile" && <CustomerProfilePage account={account} isGuest={isGuest} priorities={priorities} onTogglePriority={onTogglePriority} onLogin={onLogin} onRegister={onRegister} onLogout={onLogout} questions={merchantQuestions} questionsLoading={merchantQuestionsLoading} questionsError={merchantQuestionsError} />}
           {activeNavItem === "market" && <>
-            {!demoMode && <div className="backend-banner" role="status"><ShieldCheck size={16} /><span><strong>{isGuest ? "Browse without an account." : "Your account is connected."}</strong> Products and merchant offers are loaded from Supabase. {isGuest ? "Your basket stays on this device. Sign in to continue; checkout and payment are unavailable." : "Checkout and payment are not connected yet."}</span></div>}
+            {!demoMode && <div className="backend-banner" role="status"><ShieldCheck size={16} /><span><strong>{isGuest ? "Browse without an account." : "Your account is connected."}</strong> Products and merchant offers are loaded from the marketplace backend. {isGuest ? "Your basket stays on this device. Sign in to continue; checkout and payment are unavailable." : "Checkout and payment are not connected yet."}</span></div>}
             <div className="welcome-row"><div><div className="eyebrow"><Sun size={14} /> Tuesday market, Masaka</div><h1>{isGuest ? "Browse today's market" : `Good morning, ${accountName}`}</h1></div><span className="account-role"><ShoppingBag size={14} /> {isGuest ? "Guest browsing" : "Consumer account"}</span></div>
             <div className="market-layout">
               <div className="main-column">
                 <section className="category-section"><div className="section-heading"><h2>Shop by category</h2><button className="text-button" type="button" onClick={() => setActiveCategory("All items")}>See all</button></div><CategoryPicker activeCategory={activeCategory} onChange={setActiveCategory} /></section>
                 <section id="products"><div className="section-heading products-heading"><div><h2>Fresh from Masaka</h2><p>Fair market prices, updated by verified traders today</p></div><select className="sort-select" value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort products"><option value="featured">Today's picks</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select></div>
                   {catalogError && <div className="empty-state" role="alert">{catalogError}</div>}
-                  {catalogLoading ? <div className="empty-state" role="status">Loading products from Supabase...</div> : <div className="product-grid">{visibleProducts.map(product => { const quantityInCart = cart.find(line => line.productId === product.id)?.quantity || 0; const maxQuantity = Math.min(99, Number.isInteger(product.stock) ? product.stock : 99); return <ProductCard key={product.id} product={product} onAdd={onAdd} onAskQuestion={onAskQuestion} disabled={cartLoading || quantityInCart >= maxQuantity || (!quantityInCart && cart.length >= 100)} />; })}{visibleProducts.length === 0 && !catalogError && <div className="empty-state">No products match this search. Try another item or category.</div>}</div>}
+                  {catalogLoading ? <div className="empty-state" role="status">Loading products...</div> : <div className="product-grid">{visibleProducts.map(product => { const quantityInCart = cart.find(line => line.productId === product.id)?.quantity || 0; const maxQuantity = Math.min(99, Number.isInteger(product.stock) ? product.stock : 99); return <ProductCard key={product.id} product={product} onAdd={onAdd} onAskQuestion={onAskQuestion} disabled={cartLoading || quantityInCart >= maxQuantity || (!quantityInCart && cart.length >= 100)} />; })}{visibleProducts.length === 0 && !catalogError && <div className="empty-state">No products match this search. Try another item or category.</div>}</div>}
                 </section>
               </div>
               {isGuest ? <aside className="side-column" aria-label="Your basket"><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={onCheckout} onClear={onClearCart} isGuest cartLoading={cartLoading} /></aside> : demoMode ? <aside className="side-column" aria-label="Your Kasua account"><WalletPanel balance={walletBalance} notify={notify} /><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={() => onCheckout(totals)} onClear={onClearCart} /><DeliveryPanel order={order} onTrack={() => navigate("orders")} /><TrustPanel onVerify={onVerify} /><SupportPanel onComplaint={onComplaint} supportCases={customerSupportCases} /></aside> : <aside className="side-column" aria-label="Account status"><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={() => onCheckout(totals)} onClear={onClearCart} cartLoading={cartLoading} /><p className="account-intro">Your account is secure. Checkout and payment are not connected yet.</p><SupportPanel onComplaint={onComplaint} supportCases={customerSupportCases} /></aside>}
@@ -1190,7 +1193,7 @@ export default function App() {
     setCatalogError("");
     loadPublicProducts()
       .then(publicProducts => { if (active) setProducts(publicProducts); })
-      .catch(error => { if (active) setCatalogError(`Could not load products from Supabase: ${error.message}`); })
+      .catch(error => { if (active) setCatalogError(`Could not load products: ${error.message}`); })
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => { active = false; };
   }, []);
@@ -1367,48 +1370,27 @@ export default function App() {
   }, [demoMode, purchaseHistoryByAccount]);
 
   useEffect(() => {
-    if (!supabase) return undefined;
     let active = true;
-    async function loadSession(session) {
-      if (!session?.user) {
-        if (active) {
-          setAccount(null);
-          setAuthReady(true);
-        }
-        return;
-      }
+    if (!databaseConfigured) {
+      setAuthReady(true);
+      return undefined;
+    }
+    async function loadSession() {
       try {
-        const loadedAccount = await loadAccountProfile(session.user.id);
-        const staffRoles = await loadStaffRoles(session.user.id);
-        if (active) setAccount(staffRoles.length ? { ...loadedAccount, role: "staff", staffRoles } : { ...loadedAccount, email: session.user.email });
+        const { account: loadedAccount } = await apiRequest("auth");
+        if (active) setAccount(loadedAccount);
       } catch (error) {
         if (active) {
           setAccount(null);
-          setToast(`Could not load your account: ${error.message}`);
+          setToast(`Could not restore your session: ${error.message}`);
         }
       } finally {
         if (active) setAuthReady(true);
       }
     }
-
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error) {
-        setToast(`Authentication unavailable: ${error.message}`);
-        setAuthReady(true);
-        return;
-      }
-      void loadSession(data.session);
-    });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
-      if (event === "SIGNED_OUT") {
-        setAccount(null);
-        useAppStore.getState().setCartForUser(null, []);
-        setAuthReady(true);
-      }
-    });
+    void loadSession();
     return () => {
       active = false;
-      subscription.unsubscribe();
     };
   }, []);
 
@@ -1419,7 +1401,7 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    if (!supabase || account?.role !== "consumer" || !account.id) {
+    if (!databaseConfigured || account?.role !== "consumer" || !account.id) {
       setSupportCases([]);
       setSupportCasesOwnerId(null);
       return undefined;
@@ -1438,7 +1420,7 @@ export default function App() {
   }, [account?.id, account?.role]);
 
   useEffect(() => {
-    if (demoMode || !supabase || account?.role !== "consumer" || !account.id) {
+    if (demoMode || !databaseConfigured || account?.role !== "consumer" || !account.id) {
       setCartReadyUserId(null);
       return undefined;
     }
@@ -1466,11 +1448,11 @@ export default function App() {
   }, [account?.id, account?.role]);
 
   useEffect(() => {
-    if (demoMode || !supabase || account?.role !== "consumer" || cartReadyUserId !== account.id) return;
+    if (demoMode || !databaseConfigured || account?.role !== "consumer" || cartReadyUserId !== account.id) return;
     const items = cart.map(line => ({ offer_id: line.productId, quantity: line.quantity }));
     let active = true;
     cartSaveQueue.current = cartSaveQueue.current.catch(() => undefined).then(() => saveCustomerCart(account.id, items)).catch(error => {
-      if (active) setToast(`Could not save your basket to Supabase: ${error.message}`);
+      if (active) setToast(`Could not save your basket: ${error.message}`);
     });
     return () => { active = false; };
   }, [account?.id, account?.role, cart, cartReadyUserId]);
@@ -1696,69 +1678,57 @@ export default function App() {
   }
   async function registerAccount(newAccount) {
     if (!demoMode) {
-      if (!supabase) return { error: "Backend is not configured. Add the Supabase URL and anon key to enable registration." };
+      if (!databaseConfigured) return { error: "The MySQL backend is not configured yet." };
       if (!newAccount.email || newAccount.password.length < 12) return { error: "Use a valid email and a password with at least 12 characters." };
-      const { data, error } = await supabase.auth.signUp({
-        email: newAccount.email,
-        password: newAccount.password,
-        options: {
-          data: {
-            account_type: newAccount.role,
-            full_name: newAccount.name,
-            phone: newAccount.phone || "",
-          },
-        },
-      });
-      if (error) return { error: error.message };
-      if (!data.session) return { error: "Supabase email confirmation is still enabled. Turn it off temporarily for this pre-release test, then try registration again." };
+      let registeredAccount;
+      try {
+        ({ account: registeredAccount } = await authRequest({
+          action: "register",
+          email: newAccount.email,
+          password: newAccount.password,
+          role: newAccount.role,
+          name: newAccount.name,
+          phone: newAccount.phone || "",
+        }));
+      } catch (error) {
+        return { error: error.message };
+      }
       let uploadedPaths = [];
       let uploadedDocuments = {};
       let applicationSaved = false;
       try {
-        const profile = await loadAccountProfile(data.user.id);
-        if (profile.role !== newAccount.role) {
-          await supabase.auth.signOut();
-          return { error: `This email already belongs to a ${profile.role} account.` };
-        }
-        if (newAccount.phone) {
-          const { error: contactError } = await supabase
-            .from("profiles")
-            .update({ phone: newAccount.phone })
-            .eq("id", data.user.id);
-          if (contactError) throw contactError;
-        }
         if (newAccount.role === "merchant") {
           const application = newAccount.application;
           uploadedDocuments = await uploadMerchantDocuments(application);
           uploadedPaths = [uploadedDocuments.identityDocumentPath, uploadedDocuments.businessDocumentPath].filter(Boolean);
-          const { error: applicationError } = await supabase.from("merchant_profiles").insert({
-            user_id: data.user.id,
-            store_name: application.stall,
-            market_name: application.market,
-            stall_number: application.stallNumber,
-            landmark: application.landmark,
-            verification_status: "pending",
-            identity_document_type: application.identityDocumentType,
-            identity_document_path: uploadedDocuments.identityDocumentPath,
-            identity_document_asset_id: uploadedDocuments.identityDocumentAssetId,
-            business_evidence_type: application.businessEvidenceType,
-            business_document_path: uploadedDocuments.businessDocumentPath,
-            business_document_asset_id: uploadedDocuments.businessDocumentAssetId,
-            accepted_policy_version: application.acceptedPolicyVersion,
+          await apiRequest("merchant/onboarding", {
+            method: "POST",
+            body: {
+              stall: application.stall,
+              market: application.market,
+              stallNumber: application.stallNumber,
+              landmark: application.landmark,
+              identityDocumentType: application.identityDocumentType,
+              identityDocumentPath: uploadedDocuments.identityDocumentPath,
+              identityDocumentAssetId: uploadedDocuments.identityDocumentAssetId,
+              businessEvidenceType: application.businessEvidenceType,
+              businessDocumentPath: uploadedDocuments.businessDocumentPath,
+              businessDocumentAssetId: uploadedDocuments.businessDocumentAssetId,
+              acceptedPolicyVersion: application.acceptedPolicyVersion,
+            },
           });
-          if (applicationError) throw applicationError;
           applicationSaved = true;
         }
-        setAccount(await loadAccountProfile(data.user.id));
+        setAccount(await loadAccountProfile(registeredAccount.id));
         return null;
       } catch (registrationError) {
         if (applicationSaved) {
           const { identityFile, businessFile, ...applicationDetails } = newAccount.application;
           setAccount({
-            id: data.user.id,
+            id: registeredAccount.id,
             role: "merchant",
             name: newAccount.name,
-            email: data.user.email,
+            email: registeredAccount.email,
             phone: newAccount.phone,
             verificationStatus: "pending",
             application: {
@@ -1779,7 +1749,7 @@ export default function App() {
             registrationError = new Error(`${registrationError.message} Temporary document cleanup also failed: ${cleanupError.message}`);
           }
         }
-        await supabase.auth.signOut();
+        await authRequest({ action: "logout" });
         return { error: registrationError.message || "Could not save your application." };
       }
     }
@@ -1812,20 +1782,15 @@ export default function App() {
   }
   async function loginAccount(role, identifier, password) {
     if (!demoMode) {
-      if (!supabase) return { error: "Backend is not configured. Add the Supabase URL and anon key to enable login." };
+      if (!databaseConfigured) return { error: "The MySQL backend is not configured yet." };
       if (!identifier || !password) return { error: "Enter your email and password." };
-      const { data, error } = await supabase.auth.signInWithPassword({ email: identifier.trim().toLowerCase(), password });
-      if (error) return { error: error.message };
       try {
-        const loadedAccount = await loadAccountProfile(data.user.id);
-        if (loadedAccount.role !== role) {
-          await supabase.auth.signOut();
-          return { error: `This email is registered as a ${loadedAccount.role}. Choose that role to continue.` };
-        }
-        setAccount({ ...loadedAccount, email: data.user.email });
+        const { account: loadedAccount } = await authRequest({
+          action: "login", email: identifier.trim().toLowerCase(), password, role,
+        });
+        setAccount(loadedAccount);
         return null;
       } catch (loginError) {
-        await supabase.auth.signOut();
         return { error: loginError.message || "Could not load your account." };
       }
     }
@@ -1839,23 +1804,15 @@ export default function App() {
     return null;
   }
   async function loginStaffAccount(email, password) {
-    if (!supabase) return { error: "Staff sign-in requires a configured Supabase project." };
+    if (!databaseConfigured) return { error: "Staff sign-in requires a configured MySQL database." };
     if (!email.trim() || !password) return { error: "Enter your staff email and password." };
-    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
-    if (error) return { error: error.message };
     try {
-      const [profile, staffRoles] = await Promise.all([
-        loadAccountProfile(data.user.id),
-        loadStaffRoles(data.user.id),
-      ]);
-      if (!staffRoles.length) {
-        await supabase.auth.signOut();
-        return { error: "This account has no assigned staff role. Contact your administrator." };
-      }
-      setAccount({ ...profile, role: "staff", staffRoles });
+      const { account: staffAccount } = await authRequest({
+        action: "login", email: email.trim().toLowerCase(), password, staff: true,
+      });
+      setAccount(staffAccount);
       return null;
     } catch (loginError) {
-      await supabase.auth.signOut();
       return { error: loginError.message || "Could not verify staff access." };
     }
   }
@@ -1867,50 +1824,28 @@ export default function App() {
     notify("Your support case has been opened. Kasua support will review it.");
   }
   async function resubmitMerchantApplication(application) {
-    if (!supabase) return { error: "Merchant application updates require a configured backend." };
+    if (!databaseConfigured) return { error: "Merchant application updates require a configured MySQL database." };
     let uploadedPaths = [];
     let applicationSaved = false;
     try {
       const documents = await uploadMerchantDocuments(application);
       uploadedPaths = [documents.identityDocumentPath, documents.businessDocumentPath].filter(Boolean);
-      let saveError;
-      if (account.application) {
-        const { error } = await supabase.rpc("resubmit_merchant_application", {
-          new_store_name: application.stall,
-          new_market_name: application.market,
-          new_stall_number: application.stallNumber,
-          new_landmark: application.landmark,
-          new_identity_document_type: application.identityFile ? application.identityDocumentType : null,
-          new_identity_document_path: documents.identityDocumentPath || null,
-          new_identity_document_asset_id: documents.identityDocumentAssetId || null,
-          new_business_evidence_type: application.businessFile ? application.businessEvidenceType : null,
-          new_business_document_path: documents.businessDocumentPath || null,
-          new_business_document_asset_id: documents.businessDocumentAssetId || null,
-          new_accepted_policy_version: application.acceptedPolicyVersion,
-        });
-        saveError = error;
-      } else {
-        const { error } = await supabase.from("merchant_profiles").insert({
-          user_id: account.id,
-          store_name: application.stall,
-          market_name: application.market,
-          stall_number: application.stallNumber,
+      await apiRequest("merchant/onboarding", {
+        method: "POST",
+        body: {
+          stall: application.stall,
+          market: application.market,
+          stallNumber: application.stallNumber,
           landmark: application.landmark,
-          verification_status: "pending",
-          identity_document_type: application.identityDocumentType,
-          identity_document_path: documents.identityDocumentPath,
-          identity_document_asset_id: documents.identityDocumentAssetId,
-          business_evidence_type: application.businessEvidenceType,
-          business_document_path: documents.businessDocumentPath,
-          business_document_asset_id: documents.businessDocumentAssetId,
-          accepted_policy_version: application.acceptedPolicyVersion,
-        });
-        saveError = error;
-      }
-      if (saveError) {
-        if (uploadedPaths.length) await removeMerchantDocuments(uploadedPaths);
-        return { error: saveError.message };
-      }
+          identityDocumentType: application.identityFile ? application.identityDocumentType : null,
+          identityDocumentPath: documents.identityDocumentPath || null,
+          identityDocumentAssetId: documents.identityDocumentAssetId || null,
+          businessEvidenceType: application.businessFile ? application.businessEvidenceType : null,
+          businessDocumentPath: documents.businessDocumentPath || null,
+          businessDocumentAssetId: documents.businessDocumentAssetId || null,
+          acceptedPolicyVersion: application.acceptedPolicyVersion,
+        },
+      });
       applicationSaved = true;
       const { identityFile, businessFile, ...applicationDetails } = application;
       const refreshedAt = new Date().toISOString();
@@ -1964,12 +1899,12 @@ export default function App() {
   function logout() {
     if (window.location.pathname.replace(/\/+$/, "") === "/admin") window.history.replaceState(null, "", "/");
     setEntryPage("landing");
-    if (demoMode) {
-      setAccount(null);
-      setDemoAccount(null);
-      return;
+    if (demoMode) setDemoAccount(null);
+    setAccount(null);
+    useAppStore.getState().setCartForUser(null, []);
+    if (databaseConfigured) {
+      void authRequest({ action: "logout" }).catch(error => notify(`Could not end the server session: ${error.message}`));
     }
-    if (supabase) void supabase.auth.signOut();
   }
   const cartCount = cart.reduce((sum, line) => sum + line.quantity, 0);
   const productHandler = () => {

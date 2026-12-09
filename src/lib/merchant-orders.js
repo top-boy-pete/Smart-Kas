@@ -1,13 +1,7 @@
-import { supabase } from "./supabase.js";
-
-function requireSupabase() {
-  if (!supabase) throw new Error("Supabase is not configured.");
-  return supabase;
-}
+import { apiRequest } from "./api.js";
 
 export async function loadMerchantOrders() {
-  const { data, error } = await requireSupabase().rpc("merchant_list_own_orders");
-  if (error) throw error;
+  const data = await apiRequest("merchant/orders");
   return data.map(order => ({
     id: order.suborder_id,
     reference: order.public_reference,
@@ -30,17 +24,14 @@ export async function loadMerchantOrders() {
 }
 
 export async function updateMerchantOrderStatus(orderId, status, handoffNote = "") {
-  const { error } = await requireSupabase().rpc("merchant_update_order_status", {
-    target_suborder_id: orderId,
-    requested_status: status,
-    handoff_note: handoffNote.trim() || null,
+  await apiRequest("merchant/orders/update", {
+    method: "POST",
+    body: { orderId, status, handoffNote: handoffNote.trim() || null },
   });
-  if (error) throw error;
 }
 
 export async function loadMerchantPayouts() {
-  const { data, error } = await requireSupabase().rpc("merchant_list_own_payouts");
-  if (error) throw error;
+  const data = await apiRequest("merchant/payouts");
   return data.map(payout => ({
     id: payout.payout_id,
     amount: Number(payout.amount_minor_units) / 100,

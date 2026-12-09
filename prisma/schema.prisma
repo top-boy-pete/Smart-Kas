@@ -1,0 +1,486 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id              String   @id @default(uuid()) @db.Char(36)
+  email           String   @unique @db.VarChar(254)
+  passwordHash    String   @map("password_hash") @db.VarChar(255)
+  accountType     String   @map("account_type") @db.VarChar(20)
+  fullName        String   @map("full_name") @db.VarChar(120)
+  phone           String   @default("") @db.VarChar(40)
+  createdAt       DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  merchantProfile MerchantProfile?
+  merchantReviews MerchantProfile[] @relation("MerchantReviewer")
+  sessions        AuthSession[]
+  addresses       CustomerAddress[]
+  cartItems       CustomerCartItem[]
+  orders          MasterOrder[] @relation("OrderCustomer")
+  staffRoles      StaffRole[]
+  grantedRoles    StaffRole[] @relation("StaffRoleGrantedBy")
+  auditEvents     AuditEvent[] @relation("AuditActor")
+  reviewChecks    MerchantReviewCheck[] @relation("ReviewCheckActor")
+  complaints      ComplaintCase[] @relation("ComplaintCustomer")
+  assignedCases   ComplaintCase[] @relation("ComplaintAssignee")
+  complaintEvents ComplaintEvent[] @relation("ComplaintEventActor")
+  questions       MerchantQuestion[] @relation("QuestionCustomer")
+  approvalsRequested FinancialApprovalRequest[] @relation("ApprovalRequester")
+  approvalsReviewed  FinancialApprovalRequest[] @relation("ApprovalReviewer")
+
+  @@map("users")
+}
+
+model AuthSession {
+  id        String   @id @default(uuid()) @db.Char(36)
+  tokenHash String   @unique @map("token_hash") @db.Char(64)
+  userId    String   @map("user_id") @db.Char(36)
+  expiresAt DateTime @map("expires_at") @db.DateTime(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("auth_sessions")
+}
+
+model MerchantProfile {
+  userId                       String   @id @map("user_id") @db.Char(36)
+  storeName                    String   @map("store_name") @db.VarChar(120)
+  marketName                   String   @map("market_name") @db.VarChar(120)
+  stallNumber                  String   @map("stall_number") @db.VarChar(40)
+  landmark                     String   @db.VarChar(240)
+  verificationStatus           String   @default("pending") @map("verification_status") @db.VarChar(24)
+  submittedAt                  DateTime @default(now()) @map("submitted_at") @db.DateTime(3)
+  reviewedAt                   DateTime? @map("reviewed_at") @db.DateTime(3)
+  reviewerUserId               String?  @map("reviewer_user_id") @db.Char(36)
+  reviewFeedback               String?  @map("review_feedback") @db.Text
+  identityDocumentType         String?  @map("identity_document_type") @db.VarChar(32)
+  identityDocumentPath         String?  @map("identity_document_path") @db.VarChar(512)
+  identityDocumentAssetId      String?  @map("identity_document_asset_id") @db.VarChar(128)
+  businessEvidenceType         String?  @map("business_evidence_type") @db.VarChar(40)
+  businessDocumentPath         String?  @map("business_document_path") @db.VarChar(512)
+  businessDocumentAssetId      String?  @map("business_document_asset_id") @db.VarChar(128)
+  acceptedPolicyVersion        String?  @map("accepted_policy_version") @db.VarChar(120)
+  acceptedPolicyAt             DateTime? @map("accepted_policy_at") @db.DateTime(3)
+  user                         User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  reviewer                     User?    @relation("MerchantReviewer", fields: [reviewerUserId], references: [id], onDelete: SetNull)
+  reviewChecks                 MerchantReviewCheck[]
+  offers                       MerchantOffer[]
+  suborders                    MerchantSuborder[]
+  payouts                      MerchantPayout[]
+  questions                    MerchantQuestion[] @relation("QuestionMerchant")
+  expenses                     MerchantExpense[]
+  businessActivities           MerchantBusinessActivity[]
+
+  @@map("merchant_profiles")
+}
+
+model CustomerAddress {
+  id           String   @id @default(uuid()) @db.Char(36)
+  customerId   String   @map("customer_id") @db.Char(36)
+  label        String   @db.VarChar(80)
+  recipientName String  @map("recipient_name") @db.VarChar(120)
+  phone        String   @db.VarChar(40)
+  addressLine  String   @map("address_line") @db.VarChar(500)
+  area         String   @db.VarChar(120)
+  landmark     String?  @db.VarChar(240)
+  latitude     Float?
+  longitude    Float?
+  isDefault    Boolean  @default(false) @map("is_default")
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  customer     User     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, isDefault])
+  @@map("customer_addresses")
+}
+
+model Category {
+  id        String    @id @default(uuid()) @db.Char(36)
+  parentId  String?   @map("parent_id") @db.Char(36)
+  slug      String    @unique @db.VarChar(80)
+  name      String    @db.VarChar(120)
+  isActive  Boolean   @default(true) @map("is_active")
+  sortOrder Int       @default(0) @map("sort_order")
+  parent    Category? @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Category[] @relation("CategoryTree")
+  products  Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id                String          @id @default(uuid()) @db.Char(36)
+  categoryId        String?         @map("category_id") @db.Char(36)
+  name              String          @db.VarChar(180)
+  description       String          @db.Text
+  attributes        Json
+  variantAttributes Json            @map("variant_attributes")
+  condition         String          @default("new") @db.VarChar(24)
+  status            String          @default("draft") @db.VarChar(24)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  category          Category?       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  offers            MerchantOffer[]
+
+  @@index([status, createdAt])
+  @@map("products")
+}
+
+model MerchantOffer {
+  id                       String   @id @default(uuid()) @db.Char(36)
+  productId                String   @map("product_id") @db.Char(36)
+  merchantUserId           String   @map("merchant_user_id") @db.Char(36)
+  merchantSku              String?  @map("merchant_sku") @db.VarChar(120)
+  priceMinorUnits          BigInt   @map("price_minor_units")
+  currency                 String   @default("NGN") @db.Char(3)
+  availableQuantity        Int      @default(0) @map("available_quantity")
+  isActive                 Boolean  @default(false) @map("is_active")
+  authenticityNotes        String?  @map("authenticity_notes") @db.Text
+  returnTerms              String?  @map("return_terms") @db.Text
+  deliveryEstimateMinutes  Int?     @map("delivery_estimate_minutes")
+  createdAt                DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  product                  Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  merchant                 MerchantProfile @relation(fields: [merchantUserId], references: [userId], onDelete: Restrict)
+  cartItems                CustomerCartItem[]
+  orderLines               OrderLine[]
+  questions                MerchantQuestion[]
+
+  @@unique([merchantUserId, merchantSku])
+  @@index([productId, isActive, availableQuantity])
+  @@index([merchantUserId, isActive])
+  @@map("merchant_offers")
+}
+
+model MasterOrder {
+  id                       String   @id @default(uuid()) @db.Char(36)
+  publicReference          String   @unique @map("public_reference") @db.VarChar(32)
+  customerId               String   @map("customer_id") @db.Char(36)
+  idempotencyKey           String   @map("idempotency_key") @db.VarChar(200)
+  status                   String   @default("pending_payment") @db.VarChar(32)
+  deliveryAddressSnapshot  Json     @map("delivery_address_snapshot")
+  currency                 String   @default("NGN") @db.Char(3)
+  subtotalMinorUnits       BigInt   @map("subtotal_minor_units")
+  deliveryFeeMinorUnits    BigInt   @default(0) @map("delivery_fee_minor_units")
+  serviceFeeMinorUnits     BigInt   @default(0) @map("service_fee_minor_units")
+  discountMinorUnits       BigInt   @default(0) @map("discount_minor_units")
+  allowPartialFulfillment Boolean  @default(false) @map("allow_partial_fulfillment")
+  createdAt                DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  customer                 User     @relation("OrderCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  suborders                MerchantSuborder[]
+  lines                    OrderLine[]
+  payments                 Payment[]
+  refunds                  Refund[]
+  events                   OrderEvent[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@map("master_orders")
+}
+
+model MerchantSuborder {
+  id                     String   @id @default(uuid()) @db.Char(36)
+  masterOrderId          String   @map("master_order_id") @db.Char(36)
+  merchantUserId         String   @map("merchant_user_id") @db.Char(36)
+  status                 String   @default("awaiting_merchant") @db.VarChar(32)
+  subtotalMinorUnits     BigInt   @map("subtotal_minor_units")
+  deliveryFeeMinorUnits  BigInt   @default(0) @map("delivery_fee_minor_units")
+  acceptedAt             DateTime? @map("accepted_at") @db.DateTime(3)
+  acceptanceDeadline     DateTime? @map("acceptance_deadline") @db.DateTime(3)
+  createdAt              DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  masterOrder            MasterOrder @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  merchant               MerchantProfile @relation(fields: [merchantUserId], references: [userId], onDelete: Restrict)
+  lines                  OrderLine[]
+  shipments              Shipment[]
+  refunds                Refund[]
+  events                 OrderEvent[]
+
+  @@unique([masterOrderId, merchantUserId])
+  @@unique([id, masterOrderId])
+  @@index([merchantUserId, status, createdAt])
+  @@map("merchant_suborders")
+}
+
+model OrderLine {
+  id                    String   @id @default(uuid()) @db.Char(36)
+  masterOrderId         String   @map("master_order_id") @db.Char(36)
+  merchantSuborderId    String   @map("merchant_suborder_id") @db.Char(36)
+  offerId               String?  @map("offer_id") @db.Char(36)
+  productSnapshot       Json     @map("product_snapshot")
+  offerSnapshot         Json     @map("offer_snapshot")
+  quantityRequested     Int      @map("quantity_requested")
+  quantityAccepted      Int      @default(0) @map("quantity_accepted")
+  quantityShipped       Int      @default(0) @map("quantity_shipped")
+  quantityCancelled    Int      @default(0) @map("quantity_cancelled")
+  unitPriceMinorUnits  BigInt   @map("unit_price_minor_units")
+  currency              String   @default("NGN") @db.Char(3)
+  createdAt             DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  masterOrder           MasterOrder @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  suborder              MerchantSuborder @relation(fields: [merchantSuborderId, masterOrderId], references: [id, masterOrderId], onDelete: Restrict)
+  offer                 MerchantOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
+
+  @@index([masterOrderId])
+  @@map("order_lines")
+}
+
+model Payment {
+  id                String   @id @default(uuid()) @db.Char(36)
+  masterOrderId     String   @map("master_order_id") @db.Char(36)
+  customerId        String   @map("customer_id") @db.Char(36)
+  provider          String   @db.VarChar(24)
+  providerReference String?  @map("provider_reference") @db.VarChar(200)
+  idempotencyKey    String   @unique @map("idempotency_key") @db.VarChar(200)
+  amountMinorUnits  BigInt   @map("amount_minor_units")
+  currency          String   @default("NGN") @db.Char(3)
+  status            String   @default("pending") @db.VarChar(32)
+  verifiedAt        DateTime? @map("verified_at") @db.DateTime(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  masterOrder       MasterOrder @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  refunds           Refund[]
+
+  @@index([masterOrderId, status])
+  @@map("payments")
+}
+
+model PaymentWebhookEvent {
+  id               String   @id @default(uuid()) @db.Char(36)
+  provider         String   @db.VarChar(24)
+  providerEventId  String   @map("provider_event_id") @db.VarChar(255)
+  payloadDigest    String   @map("payload_digest") @db.Char(64)
+  receivedAt       DateTime @default(now()) @map("received_at") @db.DateTime(3)
+  processedAt      DateTime? @map("processed_at") @db.DateTime(3)
+  processingError  String?  @map("processing_error") @db.Text
+
+  @@unique([provider, providerEventId])
+  @@map("payment_webhook_events")
+}
+
+model Shipment {
+  id                  String   @id @default(uuid()) @db.Char(36)
+  merchantSuborderId  String   @map("merchant_suborder_id") @db.Char(36)
+  status              String   @default("awaiting_collection") @db.VarChar(32)
+  carrier             String?  @db.VarChar(120)
+  trackingReference   String?  @map("tracking_reference") @db.VarChar(200)
+  merchantHandoffNote String?  @map("merchant_handoff_note") @db.VarChar(500)
+  dispatchedAt        DateTime? @map("dispatched_at") @db.DateTime(3)
+  deliveredAt         DateTime? @map("delivered_at") @db.DateTime(3)
+  createdAt           DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  suborder            MerchantSuborder @relation(fields: [merchantSuborderId], references: [id], onDelete: Restrict)
+
+  @@index([merchantSuborderId, status])
+  @@map("shipments")
+}
+
+model Refund {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  paymentId          String   @map("payment_id") @db.Char(36)
+  masterOrderId      String   @map("master_order_id") @db.Char(36)
+  merchantSuborderId String?  @map("merchant_suborder_id") @db.Char(36)
+  amountMinorUnits   BigInt   @map("amount_minor_units")
+  currency           String   @default("NGN") @db.Char(3)
+  reason             String   @db.Text
+  status             String   @default("requested") @db.VarChar(24)
+  providerReference  String?  @map("provider_reference") @db.VarChar(200)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  payment            Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  masterOrder        MasterOrder @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  suborder           MerchantSuborder? @relation(fields: [merchantSuborderId], references: [id], onDelete: Restrict)
+
+  @@map("refunds")
+}
+
+model OrderEvent {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  masterOrderId      String   @map("master_order_id") @db.Char(36)
+  merchantSuborderId String?  @map("merchant_suborder_id") @db.Char(36)
+  actorUserId        String?  @map("actor_user_id") @db.Char(36)
+  eventType          String   @map("event_type") @db.VarChar(100)
+  eventData          Json     @map("event_data")
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  masterOrder        MasterOrder @relation(fields: [masterOrderId], references: [id], onDelete: Restrict)
+  suborder           MerchantSuborder? @relation(fields: [merchantSuborderId], references: [id], onDelete: Restrict)
+
+  @@index([masterOrderId, createdAt])
+  @@map("order_events")
+}
+
+model StaffRole {
+  userId    String   @map("user_id") @db.Char(36)
+  role      String   @db.VarChar(32)
+  grantedBy String?  @map("granted_by") @db.Char(36)
+  grantedAt DateTime @default(now()) @map("granted_at") @db.DateTime(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grantor   User?    @relation("StaffRoleGrantedBy", fields: [grantedBy], references: [id], onDelete: SetNull)
+
+  @@id([userId, role])
+  @@map("staff_roles")
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid()) @db.Char(36)
+  area        String   @db.VarChar(32)
+  actorUserId String?  @map("actor_user_id") @db.Char(36)
+  actorRole   String   @map("actor_role") @db.VarChar(40)
+  action      String   @db.VarChar(120)
+  entityType  String   @map("entity_type") @db.VarChar(80)
+  entityId    String   @map("entity_id") @db.VarChar(120)
+  details     Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([area, createdAt])
+  @@map("audit_events")
+}
+
+model MerchantReviewCheck {
+  applicationUserId String   @map("application_user_id") @db.Char(36)
+  checkKey          String   @map("check_key") @db.VarChar(24)
+  isComplete        Boolean  @default(false) @map("is_complete")
+  notes             String   @default("") @db.VarChar(1000)
+  updatedBy         String?  @map("updated_by") @db.Char(36)
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.DateTime(3)
+  application       MerchantProfile @relation(fields: [applicationUserId], references: [userId], onDelete: Cascade)
+  actor             User?    @relation("ReviewCheckActor", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@id([applicationUserId, checkKey])
+  @@map("merchant_review_checks")
+}
+
+model ComplaintCase {
+  id          String   @id @default(uuid()) @db.Char(36)
+  customerId  String   @map("customer_id") @db.Char(36)
+  masterOrderId String? @map("master_order_id") @db.Char(36)
+  subject     String   @db.VarChar(160)
+  description String   @db.Text
+  priority    String   @default("normal") @db.VarChar(16)
+  status      String   @default("open") @db.VarChar(32)
+  assignedTo  String?  @map("assigned_to") @db.Char(36)
+  resolution  String?  @db.VarChar(2000)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  customer    User     @relation("ComplaintCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  assignee    User?    @relation("ComplaintAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  events      ComplaintEvent[]
+
+  @@index([status, priority, createdAt])
+  @@index([customerId, createdAt])
+  @@map("complaint_cases")
+}
+
+model ComplaintEvent {
+  id          String   @id @default(uuid()) @db.Char(36)
+  complaintId String   @map("complaint_id") @db.Char(36)
+  actorUserId String?  @map("actor_user_id") @db.Char(36)
+  eventType   String   @map("event_type") @db.VarChar(80)
+  eventNote   String   @default("") @map("event_note") @db.VarChar(2000)
+  internalOnly Boolean @default(true) @map("internal_only")
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  complaint   ComplaintCase @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  actor       User?    @relation("ComplaintEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([complaintId, createdAt])
+  @@map("complaint_events")
+}
+
+model FinancialApprovalRequest {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  actionType         String   @map("action_type") @db.VarChar(32)
+  targetReference    String   @map("target_reference") @db.VarChar(200)
+  amountMinorUnits   BigInt   @map("amount_minor_units")
+  currency           String   @default("NGN") @db.Char(3)
+  requestReason      String   @map("request_reason") @db.VarChar(2000)
+  requestedBy        String   @map("requested_by") @db.Char(36)
+  status             String   @default("pending") @db.VarChar(16)
+  reviewedBy         String?  @map("reviewed_by") @db.Char(36)
+  reviewReason       String?  @map("review_reason") @db.VarChar(2000)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  reviewedAt         DateTime? @map("reviewed_at") @db.DateTime(3)
+  requester          User     @relation("ApprovalRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  reviewer           User?    @relation("ApprovalReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("financial_approval_requests")
+}
+
+model CustomerCartItem {
+  customerId String   @map("customer_id") @db.Char(36)
+  offerId    String   @map("offer_id") @db.Char(36)
+  quantity   Int
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  customer   User     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  offer      MerchantOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+
+  @@id([customerId, offerId])
+  @@index([customerId, updatedAt])
+  @@map("customer_cart_items")
+}
+
+model MerchantPayout {
+  id                 String   @id @default(uuid()) @db.Char(36)
+  merchantUserId     String   @map("merchant_user_id") @db.Char(36)
+  amountMinorUnits   BigInt   @map("amount_minor_units")
+  currency           String   @default("NGN") @db.Char(3)
+  status             String   @db.VarChar(16)
+  payoutReference    String?  @map("payout_reference") @db.VarChar(200)
+  periodStart        DateTime? @map("period_start") @db.Date
+  periodEnd          DateTime? @map("period_end") @db.Date
+  failureReason      String?  @map("failure_reason") @db.VarChar(500)
+  createdAt          DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  paidAt             DateTime? @map("paid_at") @db.DateTime(3)
+  merchant           MerchantProfile @relation(fields: [merchantUserId], references: [userId], onDelete: Restrict)
+
+  @@index([merchantUserId, createdAt])
+  @@map("merchant_payouts")
+}
+
+model MerchantQuestion {
+  id             String   @id @default(uuid()) @db.Char(36)
+  customerId     String   @map("customer_id") @db.Char(36)
+  merchantUserId String   @map("merchant_user_id") @db.Char(36)
+  offerId        String   @map("offer_id") @db.Char(36)
+  question       String   @db.VarChar(1000)
+  answer         String?  @db.VarChar(1000)
+  status         String   @default("open") @db.VarChar(16)
+  createdAt      DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  answeredAt     DateTime? @map("answered_at") @db.DateTime(3)
+  customer       User     @relation("QuestionCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  merchant       MerchantProfile @relation("QuestionMerchant", fields: [merchantUserId], references: [userId], onDelete: Restrict)
+  offer          MerchantOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+
+  @@index([merchantUserId, status, createdAt])
+  @@index([customerId, createdAt])
+  @@map("merchant_questions")
+}
+
+model MerchantExpense {
+  id                String   @id @default(uuid()) @db.Char(36)
+  merchantUserId    String   @map("merchant_user_id") @db.Char(36)
+  category          String   @db.VarChar(80)
+  description       String   @db.VarChar(500)
+  amountMinorUnits  BigInt   @map("amount_minor_units")
+  expenseDate      DateTime @map("expense_date") @db.Date
+  createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  merchant          MerchantProfile @relation(fields: [merchantUserId], references: [userId], onDelete: Restrict)
+
+  @@index([merchantUserId, expenseDate])
+  @@map("merchant_expenses")
+}
+
+model MerchantBusinessActivity {
+  id                String   @id @default(uuid()) @db.Char(36)
+  merchantUserId    String   @map("merchant_user_id") @db.Char(36)
+  activityType      String   @map("activity_type") @db.VarChar(24)
+  description       String   @db.VarChar(500)
+  amountMinorUnits  BigInt   @map("amount_minor_units")
+  activityDate     DateTime @map("activity_date") @db.Date
+  counterparty      String?  @db.VarChar(200)
+  paymentReference String   @default("") @map("payment_reference") @db.VarChar(120)
+  createdAt         DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  merchant          MerchantProfile @relation(fields: [merchantUserId], references: [userId], onDelete: Restrict)
+
+  @@index([merchantUserId, activityDate])
+  @@map("merchant_business_activities")
+}

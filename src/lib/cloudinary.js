@@ -1,14 +1,9 @@
-import { supabase } from "./supabase.js";
+import { apiRequest } from "./api.js";
 
 export const MERCHANT_CLOUDINARY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 export const MERCHANT_CLOUDINARY_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 const merchantAssetPattern = /^[0-9a-f-]{36}\/(product|identity|business)\/[0-9a-f-]{36}$/i;
-
-function requireSupabase() {
-  if (!supabase) throw new Error("Supabase is not configured.");
-  return supabase;
-}
 
 function validateFile(file, kind) {
   const isDocument = kind === "identity" || kind === "business";
@@ -32,17 +27,14 @@ export function isMerchantCloudinaryPublicId(value) {
 
 export function getMerchantCloudinaryImageUrl(publicId) {
   if (!isMerchantCloudinaryPublicId(publicId) || !publicId.includes("/product/")) return null;
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME?.trim();
+  const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME?.trim();
   if (!cloudName || cloudName === "your_cloudinary_cloud_name") return null;
   return `https://res.cloudinary.com/${encodeURIComponent(cloudName)}/image/upload/${publicId}`;
 }
 
 export async function uploadMerchantCloudinaryAsset(file, kind) {
   validateFile(file, kind);
-  const { data: signed, error: signingError } = await requireSupabase().functions.invoke("merchant-cloudinary", {
-    body: { action: "sign-upload", kind },
-  });
-  if (signingError) throw signingError;
+  const signed = await apiRequest("cloudinary", { method: "POST", body: { action: "sign-upload", kind } });
   if (!signed?.signature || !signed?.timestamp || !signed?.publicId || !signed?.apiKey || !signed?.cloudName) {
     throw new Error("Cloudinary upload signing returned an incomplete response.");
   }
@@ -77,10 +69,10 @@ export async function uploadMerchantCloudinaryAsset(file, kind) {
 
 export async function deleteMerchantCloudinaryAsset(publicId, kind) {
   if (!isMerchantCloudinaryPublicId(publicId)) throw new Error("Invalid Cloudinary asset identifier.");
-  const { data, error } = await requireSupabase().functions.invoke("merchant-cloudinary", {
+  const data = await apiRequest("cloudinary", {
+    method: "POST",
     body: { action: "delete-asset", kind, publicId },
   });
-  if (error) throw error;
   if (!data?.deleted) throw new Error("Cloudinary did not confirm asset deletion.");
 }
 
@@ -88,10 +80,10 @@ export async function createMerchantDocumentDownloadUrl(publicId, assetId) {
   if (!isMerchantCloudinaryPublicId(publicId) || !assetId) {
     throw new Error("This verification document does not have a valid Cloudinary asset reference.");
   }
-  const { data, error } = await requireSupabase().functions.invoke("merchant-cloudinary", {
+  const data = await apiRequest("cloudinary", {
+    method: "POST",
     body: { action: "document-download", publicId, assetId },
   });
-  if (error) throw error;
   if (!data?.url) throw new Error("Cloudinary did not return a signed document URL.");
   return data.url;
 }

@@ -25,12 +25,12 @@ function resolveUpdate(update, current) {
   return typeof update === "function" ? update(current) : update;
 }
 
-export function createAppStore({ demoMode = false, supabaseConfigured = false } = {}) {
+export function createAppStore({ demoMode = false, backendConfigured = false } = {}) {
   const initialState = {
     demoAccount: null,
     demoAccounts: {},
     account: null,
-    authReady: !supabaseConfigured,
+    authReady: !backendConfigured,
     entryPage: initialEntryPage(demoMode),
     products: demoMode ? starterProducts : [],
     inventory: demoMode ? starterInventory : [],
@@ -103,7 +103,7 @@ export function createAppStore({ demoMode = false, supabaseConfigured = false } 
         adminAuditEvents: data.auditEvents,
       } : state),
       configureForEnvironment: environment => set({
-        authReady: !environment.supabaseConfigured,
+        authReady: !environment.backendConfigured,
         entryPage: initialEntryPage(environment.demoMode),
         products: environment.demoMode ? starterProducts : [],
         inventory: environment.demoMode ? starterInventory : [],

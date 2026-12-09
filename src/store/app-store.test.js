@@ -22,14 +22,14 @@ test("shared app state exposes React-style updater actions and isolates separate
 test("environment configuration sets demo/live initial data without overwriting user state", () => {
   const store = createAppStore();
   store.getState().setAccount({ id: "merchant-1", role: "merchant" });
-  store.getState().configureForEnvironment({ demoMode: true, supabaseConfigured: false });
+  store.getState().configureForEnvironment({ demoMode: true, backendConfigured: false });
 
   assert.equal(store.getState().authReady, true);
   assert.equal(store.getState().account.id, "merchant-1");
   assert.ok(store.getState().products.length > 0);
   assert.equal(store.getState().catalogLoading, false);
 
-  store.getState().configureForEnvironment({ demoMode: false, supabaseConfigured: true });
+  store.getState().configureForEnvironment({ demoMode: false, backendConfigured: true });
   assert.equal(store.getState().authReady, false);
   assert.deepEqual(store.getState().products, []);
   assert.equal(store.getState().catalogLoading, true);
