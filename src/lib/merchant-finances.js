@@ -1,4 +1,4 @@
-import { supabase } from "./supabase.js";
+import { apiRequest } from "./api.js";
 import { normalizeCreditReadinessProfile } from "./merchant-credit-profile-utils.js";
 
 export {
@@ -6,26 +6,9 @@ export {
   merchantExpenseCategories, summarizeFinancialActivity,
 } from "./merchant-finance-utils.js";
 
-function requireSupabase() {
-  if (!supabase) throw new Error("Supabase is not configured.");
-  return supabase;
-}
-
 export async function loadMerchantFinancialActivity(startDate, endDate) {
-  const client = requireSupabase();
-  const [marketplace, business] = await Promise.all([
-    client.rpc("merchant_list_own_financial_activity", {
-      target_start_date: startDate,
-      target_end_date: endDate,
-    }),
-    client.rpc("merchant_list_own_business_activities", {
-      target_start_date: startDate,
-      target_end_date: endDate,
-    }),
-  ]);
-  if (marketplace.error) throw marketplace.error;
-  if (business.error) throw business.error;
-  return [...marketplace.data, ...business.data].map(activity => ({
+  const rows = await apiRequest(`merchant/financial?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`);
+  return rows.map(activity => ({
     id: activity.activity_id,
     type: activity.activity_type,
     date: activity.transaction_date,
@@ -51,37 +34,27 @@ function amountToMinorUnits(amount) {
 
 export async function addMerchantExpense({ category, description, amount, date }) {
   const amountMinorUnits = amountToMinorUnits(amount);
-  const { data, error } = await requireSupabase().rpc("merchant_add_own_expense", {
-    expense_category: category,
-    expense_description: description.trim(),
-    expense_amount_minor_units: amountMinorUnits,
-    expense_date: date,
+  return apiRequest("merchant/financial/expense", {
+    method: "POST",
+    body: { category, description: description.trim(), amountMinorUnits, date },
   });
-  if (error) throw error;
-  return data;
 }
 
 export async function addMerchantBusinessActivity({
   type, description, amount, date, counterparty = "", reference = "",
 }) {
   const amountMinorUnits = amountToMinorUnits(amount);
-  const { data, error } = await requireSupabase().rpc("merchant_add_own_business_activity", {
-    entry_type: type,
-    entry_description: description.trim(),
-    entry_amount_minor_units: amountMinorUnits,
-    entry_date: date,
-    entry_counterparty: counterparty.trim() || null,
-    entry_reference: reference.trim() || null,
+  return apiRequest("merchant/financial/business-activity", {
+    method: "POST",
+    body: {
+      type, description: description.trim(), amountMinorUnits, date,
+      counterparty: counterparty.trim() || null, reference: reference.trim() || null,
+    },
   });
-  if (error) throw error;
-  return data;
 }
 
 export async function loadMerchantFinancialOrderItems(suborderId) {
-  const { data, error } = await requireSupabase().rpc("merchant_list_own_financial_order_items", {
-    target_suborder_id: suborderId,
-  });
-  if (error) throw error;
+  const data = await apiRequest(`merchant/financial/order-items?id=${encodeURIComponent(suborderId)}`);
   return data.map(item => ({
     name: item.product_name,
     quantity: Number(item.quantity),
@@ -91,7 +64,6 @@ export async function loadMerchantFinancialOrderItems(suborderId) {
 }
 
 export async function loadMerchantCreditReadinessProfile() {
-  const { data, error } = await requireSupabase().rpc("merchant_get_own_credit_readiness_profile");
-  if (error) throw error;
+  const data = await apiRequest("merchant/credit-readiness");
   return normalizeCreditReadinessProfile(data);
 }

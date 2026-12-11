@@ -1,6 +1,6 @@
 # Smart Kasua Platform Backlog
 
-This is a separate, unchecked implementation backlog. The current React app is a browser-local demo; none of the backend order guarantees, AI services, or administrator controls below are implemented. Check an item only after its behavior, permissions, persistence, and failure paths are implemented and tested. AI operating costs are relative estimates until a provider, region, model, and traffic level are chosen.
+This is the unchecked implementation backlog for the root Next.js app. Prisma/MySQL currently provides authentication, catalog, merchant, and staff workflows, but live checkout/order creation, payment, logistics, and the AI services below are not implemented. Check an item only after its behavior, permissions, persistence, and failure paths are implemented and tested. AI operating costs are relative estimates until a provider, region, model, and traffic level are chosen.
 
 ## 1. Multi-Merchant Cart and Order Management
 
