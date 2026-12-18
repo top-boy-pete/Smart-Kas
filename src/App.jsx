@@ -10,10 +10,11 @@ import {
 import {
   categories, formatNaira, readStored,
 } from "./data.js";
-import AdminView from "./AdminView.jsx";
+import AdminControlCenter from "./AdminControlCenter.jsx";
 import { loadCustomerCart, mergeGuestCart, saveCustomerCart } from "./lib/cart.js";
 import { loadPublicProducts } from "./lib/catalog.js";
 import { createComplaint, loadCustomerComplaints } from "./lib/complaints.js";
+import { loadCustomerOrders } from "./lib/customer-orders.js";
 import {
   loadMerchantProducts, saveMerchantProduct, validateMerchantProductPhoto,
 } from "./lib/merchant-products.js";
@@ -628,26 +629,28 @@ function SupportPanel({ onComplaint, supportCases }) {
   return <section className="side-panel"><div className="side-panel-header"><h2>Need help?</h2><CircleHelp size={16} /></div><div className="basket-content"><p className="account-intro">Tell our support team about an account or order issue.</p><button className="text-button" type="button" onClick={onComplaint}>Open a support case <ArrowRight size={13} /></button>{supportCases.length > 0 && <div className="support-case-list"><strong>Your support cases</strong>{supportCases.map(item => <div key={item.id}><span>{item.subject}</span><small>{item.status.replaceAll("_", " ")} · {new Date(item.updated_at).toLocaleDateString("en-NG")}</small></div>)}</div>}</div></section>;
 }
 
-function CustomerOrdersPage({ accountName, isGuest, purchaseHistory, order, onRefreshOrder, onLogin, onRegister, demoMode }) {
+function CustomerOrdersPage({ accountName, isGuest, purchaseHistory, order, onRefreshOrder, onLogin, onRegister, demoMode, loading, error }) {
   const orders = [...purchaseHistory];
   if (demoMode && order?.id && !orders.some(item => item.id === order.id)) orders.unshift(order);
   const stages = ["Order received", "Quality hub", "On the way", "Delivered"];
   return <section className="customer-page" aria-labelledby="orders-page-title">
-    <div className="customer-page-heading"><div><span className="eyebrow"><ClipboardList size={14} /> Order history</span><h1 id="orders-page-title">Your orders</h1><p>Follow your deliveries and review past purchases.</p></div>{!isGuest && <span className="page-count">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>}</div>
+    <div className="customer-page-heading"><div><span className="eyebrow"><ClipboardList size={14} /> Order history</span><h1 id="orders-page-title">Your orders</h1><p>Follow your deliveries and review past purchases.</p></div>{!isGuest && <div className="customer-page-actions"><span className="page-count">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>{!demoMode && <button className="text-button" type="button" onClick={onRefreshOrder} disabled={loading}><RefreshCw size={14} /> Refresh status</button>}</div>}</div>
+    {loading && <p className="customer-page-note" role="status">Loading your orders…</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
     {isGuest ? <section className="customer-page-card customer-page-empty"><div className="status-icon"><ShoppingBag size={18} /></div><div><h2>Sign in to view your orders</h2><p>Your order history and delivery updates are saved to your Kasua account.</p><div className="customer-page-actions"><button className="primary-button" type="button" onClick={onLogin}>Sign in</button><button className="secondary-button" type="button" onClick={onRegister}>Create account</button></div></div></section>
       : orders.length ? <div className="customer-order-list">{orders.map((item, index) => {
         const isCurrent = item.id === order?.id;
-        const status = isCurrent ? order.status : item.status;
         const statusLabel = isCurrent ? order.statusLabel : item.statusLabel || "Order placed";
+        const progress = isCurrent ? order.status : item.status ?? 0;
         const itemCount = item.items.reduce((sum, line) => sum + line.quantity, 0);
         const orderDate = item.createdAt ? new Date(item.createdAt).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : item.updatedAt || "Recent";
         return <article className="customer-page-card customer-order-card" key={`${item.id}-${index}`}>
-          <div className="customer-order-heading"><div><span className="eyebrow">{isCurrent ? "Latest delivery" : "Previous order"}</span><h2>Order {item.id}</h2><p>{orderDate} · {itemCount} {itemCount === 1 ? "item" : "items"} · {item.area || "Masaka"}</p></div><span className="order-status-pill">{statusLabel}</span></div>
+          <div className="customer-order-heading"><div><span className="eyebrow">{isCurrent || (!demoMode && index === 0) ? "Latest delivery" : "Previous order"}</span><h2>Order {item.id}</h2><p>{orderDate} · {itemCount} {itemCount === 1 ? "item" : "items"} · {item.area || "Masaka"}</p></div><span className="order-status-pill">{statusLabel}</span></div>
           <ul className="customer-order-items">{item.items.map((line, lineIndex) => <li key={`${line.productId || line.name}-${lineIndex}`}><span>{line.name}<small>Quantity {line.quantity}</small></span><strong>{formatNaira(line.price * line.quantity)}</strong></li>)}</ul>
-          {isCurrent && <><div className="order-progress" aria-label="Delivery progress">{stages.map((stage, stageIndex) => <div className={`order-progress-step ${stageIndex <= status ? "complete" : ""}`} key={stage}><span /><small>{stage}</small></div>)}</div><div className="customer-order-footer"><span>Last updated {order.updatedAt}</span><button className="text-button" type="button" onClick={onRefreshOrder}><RefreshCw size={14} /> Refresh status</button></div></>}
+          {item.suborders?.length > 0 && <ul className="customer-order-items">{item.suborders.map((suborder, suborderIndex) => <li key={`${item.id}-merchant-${suborderIndex}`}><span>{suborder.merchant}<small>{suborder.status.replaceAll("_", " ")}{suborder.shipmentStatus ? ` · ${suborder.shipmentStatus.replaceAll("_", " ")}` : ""}</small></span></li>)}</ul>}
+          {(isCurrent || !demoMode) && <><div className="order-progress" aria-label="Delivery progress">{stages.map((stage, stageIndex) => <div className={`order-progress-step ${stageIndex <= progress ? "complete" : ""}`} key={stage}><span /><small>{stage}</small></div>)}</div><div className="customer-order-footer"><span>Last updated {item.updatedAt || order.updatedAt}</span>{isCurrent && <button className="text-button" type="button" onClick={onRefreshOrder}><RefreshCw size={14} /> Refresh status</button>}</div></>}
         </article>;
-      })}</div> : <section className="customer-page-card customer-page-empty"><div className="status-icon"><ShoppingBag size={18} /></div><div><h2>No orders yet</h2><p>Your purchases will appear here once you place an order.</p></div></section>}
-    {!isGuest && !demoMode && <p className="customer-page-note">Online order history will appear here when order services are connected.</p>}
+      })}</div> : !loading && !error && <section className="customer-page-card customer-page-empty"><div className="status-icon"><ShoppingBag size={18} /></div><div><h2>No orders yet</h2><p>Your purchases will appear here once you place an order.</p></div></section>}
     {!isGuest && <p className="customer-page-note">Signed in as {accountName}.</p>}
   </section>;
 }
@@ -667,7 +670,7 @@ function CustomerProfilePage({ account, isGuest, priorities, onTogglePriority, o
   </section>;
 }
 
-function ShopView({ products, cart, onAdd, onAskQuestion, onQuantity, onCheckout, onClearCart, walletBalance, notify, search, activeCategory, setActiveCategory, sort, setSort, onVerify, onComplaint, onLogin, onRegister, onLogout, supportCases, order, account, accountName, demoMode, isGuest = false, catalogLoading = false, catalogError = "", cartLoading = false, purchaseHistory, priorities, onTogglePriority, onRefreshOrder, merchantQuestions = [], merchantQuestionsLoading = false, merchantQuestionsError = "" }) {
+function ShopView({ products, cart, onAdd, onAskQuestion, onQuantity, onCheckout, onClearCart, walletBalance, notify, search, activeCategory, setActiveCategory, sort, setSort, onVerify, onComplaint, onLogin, onRegister, onLogout, supportCases, order, account, accountName, demoMode, isGuest = false, catalogLoading = false, catalogError = "", cartLoading = false, purchaseHistory, priorities, onTogglePriority, onRefreshOrder, customerOrdersLoading = false, customerOrdersError = "", merchantQuestions = [], merchantQuestionsLoading = false, merchantQuestionsError = "" }) {
   const [activeNavItem, setActiveNavItem] = useState("market");
   const [navDialog, setNavDialog] = useState(null);
   const deferredSearch = useDeferredValue(search);
@@ -698,7 +701,7 @@ function ShopView({ products, cart, onAdd, onAskQuestion, onQuantity, onCheckout
       <CustomerSidebarNav activeItem={activeNavItem} onNavigate={navigate} />
       <div className="customer-workspace-content">
         {activeNavItem === "dashboard" ? <CustomerDashboard accountName={accountName} isGuest={isGuest} products={products} purchaseHistory={purchaseHistory} priorities={priorities} onTogglePriority={onTogglePriority} onAdd={onAdd} onMarket={() => navigate("market")} catalogLoading={catalogLoading} /> : <>
-          {activeNavItem === "orders" && <CustomerOrdersPage accountName={accountName} isGuest={isGuest} purchaseHistory={purchaseHistory} order={order} onRefreshOrder={onRefreshOrder} onLogin={onLogin} onRegister={onRegister} demoMode={demoMode} />}
+          {activeNavItem === "orders" && <CustomerOrdersPage accountName={accountName} isGuest={isGuest} purchaseHistory={purchaseHistory} order={order} onRefreshOrder={onRefreshOrder} onLogin={onLogin} onRegister={onRegister} demoMode={demoMode} loading={customerOrdersLoading} error={customerOrdersError} />}
           {activeNavItem === "profile" && <CustomerProfilePage account={account} isGuest={isGuest} priorities={priorities} onTogglePriority={onTogglePriority} onLogin={onLogin} onRegister={onRegister} onLogout={onLogout} questions={merchantQuestions} questionsLoading={merchantQuestionsLoading} questionsError={merchantQuestionsError} />}
           {activeNavItem === "market" && <>
             {!demoMode && <div className="backend-banner" role="status"><ShieldCheck size={16} /><span><strong>{isGuest ? "Browse without an account." : "Your account is connected."}</strong> Products and merchant offers are loaded from the marketplace backend. {isGuest ? "Your basket stays on this device. Sign in to continue; checkout and payment are unavailable." : "Checkout and payment are not connected yet."}</span></div>}
@@ -711,7 +714,7 @@ function ShopView({ products, cart, onAdd, onAskQuestion, onQuantity, onCheckout
                   {catalogLoading ? <div className="empty-state" role="status">Loading products...</div> : <div className="product-grid">{visibleProducts.map(product => { const quantityInCart = cart.find(line => line.productId === product.id)?.quantity || 0; const maxQuantity = Math.min(99, Number.isInteger(product.stock) ? product.stock : 99); return <ProductCard key={product.id} product={product} onAdd={onAdd} onAskQuestion={onAskQuestion} disabled={cartLoading || quantityInCart >= maxQuantity || (!quantityInCart && cart.length >= 100)} />; })}{visibleProducts.length === 0 && !catalogError && <div className="empty-state">No products match this search. Try another item or category.</div>}</div>}
                 </section>
               </div>
-              {isGuest ? <aside className="side-column" aria-label="Your basket"><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={onCheckout} onClear={onClearCart} isGuest cartLoading={cartLoading} /></aside> : demoMode ? <aside className="side-column" aria-label="Your Kasua account"><WalletPanel balance={walletBalance} notify={notify} /><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={() => onCheckout(totals)} onClear={onClearCart} /><DeliveryPanel order={order} onTrack={() => navigate("orders")} /><TrustPanel onVerify={onVerify} /><SupportPanel onComplaint={onComplaint} supportCases={customerSupportCases} /></aside> : <aside className="side-column" aria-label="Account status"><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={() => onCheckout(totals)} onClear={onClearCart} cartLoading={cartLoading} /><p className="account-intro">Your account is secure. Checkout and payment are not connected yet.</p><SupportPanel onComplaint={onComplaint} supportCases={customerSupportCases} /></aside>}
+              {isGuest ? <aside className="side-column" aria-label="Your basket"><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={onCheckout} onClear={onClearCart} isGuest cartLoading={cartLoading} /></aside> : demoMode ? <aside className="side-column" aria-label="Your Kasua account"><WalletPanel balance={walletBalance} notify={notify} /><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={() => onCheckout(totals)} onClear={onClearCart} /><DeliveryPanel order={order} onTrack={() => navigate("orders")} /><TrustPanel onVerify={onVerify} /><SupportPanel onComplaint={onComplaint} supportCases={supportCases} /></aside> : <aside className="side-column" aria-label="Account status"><BasketPanel cart={cart} products={products} totals={totals} onQuantity={onQuantity} onCheckout={() => onCheckout(totals)} onClear={onClearCart} cartLoading={cartLoading} /><p className="account-intro">Your account is secure. Checkout and payment are not connected yet.</p><SupportPanel onComplaint={onComplaint} supportCases={supportCases} /></aside>}
             </div>
             <span className="sr-only">{cartCount} items in your basket</span>
           </>}
@@ -1120,7 +1123,7 @@ export default function App() {
   useEffect(() => {
     function syncEntryPage() {
       const path = window.location.pathname.replace(/\/+$/, "") || "/";
-      setEntryPage(path === "/admin" ? demoMode ? "admin" : "staff-login" : "landing");
+      setEntryPage(path === "/admin" ? "staff-login" : "landing");
     }
     window.addEventListener("popstate", syncEntryPage);
     return () => window.removeEventListener("popstate", syncEntryPage);
@@ -1157,6 +1160,10 @@ export default function App() {
   const [walletBalance, setWalletBalance] = useAppState("walletBalance");
   const [order, setOrder] = useAppState("order");
   const [purchaseHistoryByAccount, setPurchaseHistoryByAccount] = useAppState("purchaseHistoryByAccount");
+  const [customerOrders, setCustomerOrders] = useAppState("customerOrders");
+  const [customerOrdersOwnerId, setCustomerOrdersOwnerId] = useAppState("customerOrdersOwnerId");
+  const [customerOrdersLoading, setCustomerOrdersLoading] = useAppState("customerOrdersLoading");
+  const [customerOrdersError, setCustomerOrdersError] = useAppState("customerOrdersError");
   const [customerPrioritiesByAccount, setCustomerPrioritiesByAccount] = useAppState("customerPrioritiesByAccount");
   const [search, setSearch] = useAppState("search");
   const [activeCategory, setActiveCategory] = useAppState("activeCategory");
@@ -1177,7 +1184,9 @@ export default function App() {
   const merchantInventory = demoMode || inventoryOwnerId === account?.id ? inventory : [];
   const customerSupportCases = supportCasesOwnerId === account?.id ? supportCases : [];
   const customerKey = account?.id ?? "guest";
-  const purchaseHistory = purchaseHistoryByAccount[customerKey] || [];
+  const purchaseHistory = demoMode
+    ? purchaseHistoryByAccount[customerKey] || []
+    : customerOrdersOwnerId === account?.id ? customerOrders : [];
   const customerPriorities = customerPrioritiesByAccount[customerKey] || [];
 
   useEffect(() => {
@@ -1359,6 +1368,23 @@ export default function App() {
       active = false;
       window.clearInterval(timer);
     };
+  }, [demoMode, account?.id, account?.role]);
+
+  useEffect(() => {
+    if (demoMode || !databaseConfigured || account?.role !== "consumer" || !account.id) {
+      setCustomerOrders([]);
+      setCustomerOrdersOwnerId(null);
+      setCustomerOrdersLoading(false);
+      setCustomerOrdersError("");
+      return undefined;
+    }
+    setCustomerOrders([]);
+    setCustomerOrdersOwnerId(null);
+    setCustomerOrdersLoading(true);
+    setCustomerOrdersError("");
+    void refreshCustomerOrderList();
+    const timer = window.setInterval(() => { void refreshCustomerOrderList(false); }, 30000);
+    return () => window.clearInterval(timer);
   }, [demoMode, account?.id, account?.role]);
 
   useEffect(() => {
@@ -1676,6 +1702,24 @@ export default function App() {
     setOrder(current => ({ ...current, updatedAt: new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit" }).format(new Date()) }));
     notify("Tracking status refreshed");
   }
+  async function refreshCustomerOrderList(showLoading = true) {
+    const ownerId = account?.id;
+    if (demoMode || account?.role !== "consumer" || !ownerId) return;
+    if (showLoading) setCustomerOrdersLoading(true);
+    setCustomerOrdersError("");
+    try {
+      const rows = await loadCustomerOrders();
+      if (useAppStore.getState().account?.id !== ownerId) return;
+      setCustomerOrders(rows);
+      setCustomerOrdersOwnerId(ownerId);
+    } catch (error) {
+      if (useAppStore.getState().account?.id === ownerId) {
+        setCustomerOrdersError(`Could not load your orders: ${error.message}`);
+      }
+    } finally {
+      if (useAppStore.getState().account?.id === ownerId) setCustomerOrdersLoading(false);
+    }
+  }
   async function registerAccount(newAccount) {
     if (!demoMode) {
       if (!databaseConfigured) return { error: "The MySQL backend is not configured yet." };
@@ -1916,15 +1960,14 @@ export default function App() {
   if (!account) {
     if (entryPage === "register") return <RegisterPage onRegister={registerAccount} onLogin={() => setEntryPage("login")} onHome={() => setEntryPage("landing")} demoMode={demoMode} />;
     if (entryPage === "login") return <LoginPage onLogin={loginAccount} onRegister={() => setEntryPage("register")} onHome={() => setEntryPage("landing")} demoMode={demoMode} />;
-    if (entryPage === "staff-login" && !demoMode) return <StaffLoginPage onLogin={loginStaffAccount} onHome={() => setEntryPage("landing")} />;
-    if (entryPage === "admin" && demoMode) return <AdminView onExit={() => { window.history.replaceState(null, "", "/"); setEntryPage("landing"); }} isDemo />;
+    if (entryPage === "staff-login") return <StaffLoginPage onLogin={loginStaffAccount} onHome={() => setEntryPage("landing")} />;
     return <div className="app-shell" id="top">
       <Header search={search} setSearch={setSearch} cartCount={cart.reduce((sum, line) => sum + line.quantity, 0)} walletBalance={walletBalance} onCart={() => document.getElementById("cart")?.scrollIntoView({ behavior: "smooth", block: "center" })} account={null} onLogout={() => {}} demoMode={demoMode} isGuest onLogin={() => setEntryPage("login")} onRegister={() => setEntryPage("register")} />
       <main className="customer-main"><ShopView products={products} cart={cart} onAdd={addToCart} onAskQuestion={openMerchantQuestion} onQuantity={changeQuantity} onCheckout={() => openCheckout(null)} onClearCart={() => setCart([])} walletBalance={walletBalance} notify={notify} search={search} activeCategory={activeCategory} setActiveCategory={setActiveCategory} sort={sort} setSort={setSort} supportCases={[]} order={order} account={null} accountName="Guest" onLogin={() => setEntryPage("login")} onRegister={() => setEntryPage("register")} onLogout={() => {}} onRefreshOrder={refreshOrder} purchaseHistory={purchaseHistory} priorities={customerPriorities} onTogglePriority={toggleCustomerPriority} demoMode={demoMode} isGuest catalogLoading={catalogLoading} catalogError={catalogError} /></main>
       <Toast message={toast} />
     </div>;
   }
-  if (account.staffRoles?.length) return <AdminView account={account} onExit={logout} />;
+  if (account.staffRoles?.length) return <AdminControlCenter account={account} onExit={logout} />;
   return <div className="app-shell" id="top">
     <Header search={search} setSearch={setSearch} cartCount={cartCount} walletBalance={walletBalance} onWallet={() => document.getElementById("wallet")?.scrollIntoView({ behavior: "smooth", block: "center" })} onCart={() => document.getElementById("cart")?.scrollIntoView({ behavior: "smooth", block: "center" })} account={account} onLogout={logout} demoMode={demoMode} />
     <main className={account.role === "consumer" ? "customer-main" : ""}>
@@ -1951,7 +1994,9 @@ export default function App() {
         onLogin={() => setEntryPage("login")}
         onRegister={() => setEntryPage("register")}
         onLogout={logout}
-        onRefreshOrder={refreshOrder}
+        onRefreshOrder={demoMode ? refreshOrder : refreshCustomerOrderList}
+        customerOrdersLoading={customerOrdersLoading}
+        customerOrdersError={customerOrdersError}
         supportCases={customerSupportCases}
         purchaseHistory={purchaseHistory}
         priorities={customerPriorities}

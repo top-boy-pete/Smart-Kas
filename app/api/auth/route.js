@@ -66,6 +66,9 @@ export async function POST(request) {
       if (!user || !(await verifyPassword(password, user.passwordHash))) {
         return json({ error: "The email or password is incorrect." }, 401);
       }
+      if (user.accountStatus !== "active") {
+        return json({ error: "This account is suspended. Contact Kasua support." }, 403);
+      }
 
       const isStaff = body.staff === true;
       if (isStaff ? user.staffRoles.length === 0 : user.accountType !== body.role) {

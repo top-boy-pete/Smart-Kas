@@ -33,8 +33,11 @@ $env:STAFF_ROLE = "support_agent"
 npm run db:grant-staff
 ```
 
-Supported roles are validated by the grant script. Use a separate account for
-requesting and approving financial actions.
+Supported roles are validated by the grant script. `technical_control` grants
+access to every current staff section and staff API; reserve it for a trusted
+technical operator. Sensitive actions remain audited, and financial requests
+cannot be approved by their own requester. Use separate accounts for requesting
+and approving financial actions.
 
 ## Cloudinary
 

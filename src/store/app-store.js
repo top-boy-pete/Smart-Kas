@@ -16,9 +16,9 @@ function storedRecord(key) {
   return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
 }
 
-function initialEntryPage(demoMode) {
+function initialEntryPage() {
   const path = typeof window === "undefined" ? "/" : window.location.pathname.replace(/\/+$/, "") || "/";
-  return path === "/admin" ? demoMode ? "admin" : "staff-login" : "landing";
+  return path === "/admin" ? "staff-login" : "landing";
 }
 
 function resolveUpdate(update, current) {
@@ -31,7 +31,7 @@ export function createAppStore({ demoMode = false, backendConfigured = false } =
     demoAccounts: {},
     account: null,
     authReady: !backendConfigured,
-    entryPage: initialEntryPage(demoMode),
+    entryPage: initialEntryPage(),
     products: demoMode ? starterProducts : [],
     inventory: demoMode ? starterInventory : [],
     inventoryOwnerId: null,
@@ -64,6 +64,10 @@ export function createAppStore({ demoMode = false, backendConfigured = false } =
     walletBalance: 12450,
     order: demoOrder,
     purchaseHistoryByAccount: storedRecord("kasua-purchase-history"),
+    customerOrders: [],
+    customerOrdersOwnerId: null,
+    customerOrdersLoading: false,
+    customerOrdersError: "",
     customerPrioritiesByAccount: storedRecord("kasua-customer-priorities"),
     search: "",
     activeCategory: "All items",
@@ -104,7 +108,7 @@ export function createAppStore({ demoMode = false, backendConfigured = false } =
       } : state),
       configureForEnvironment: environment => set({
         authReady: !environment.backendConfigured,
-        entryPage: initialEntryPage(environment.demoMode),
+        entryPage: initialEntryPage(),
         products: environment.demoMode ? starterProducts : [],
         inventory: environment.demoMode ? starterInventory : [],
         inventoryLoading: !environment.demoMode,

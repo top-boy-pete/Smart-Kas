@@ -35,6 +35,17 @@ test("environment configuration sets demo/live initial data without overwriting 
   assert.equal(store.getState().catalogLoading, true);
 });
 
+test("direct admin route always initializes to staff sign-in", () => {
+  const previousWindow = globalThis.window;
+  globalThis.window = { location: { pathname: "/admin" } };
+  try {
+    assert.equal(createAppStore({ demoMode: true }).getState().entryPage, "staff-login");
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test("admin data updates only apply to the staff account that requested them", () => {
   const store = createAppStore();
   store.getState().setAdminDataOwnerId("staff-2");

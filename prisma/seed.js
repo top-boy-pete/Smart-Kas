@@ -1,23 +1,10 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { getMysqlConnectionOptions } from "../src/lib/mysql-connection.js";
 
 function createClient() {
-  const rawUrl = process.env.DATABASE_URL;
-  if (!rawUrl) throw new Error("DATABASE_URL is required to seed MySQL.");
-  const url = new URL(rawUrl);
-  if (url.protocol !== "mysql:" || !url.hostname || !url.pathname.slice(1)) {
-    throw new Error("DATABASE_URL must be a complete mysql:// connection string.");
-  }
   return new PrismaClient({
-    adapter: new PrismaMariaDb({
-      host: url.hostname,
-      port: Number(url.port || 3306),
-      user: decodeURIComponent(url.username),
-      password: decodeURIComponent(url.password),
-      database: decodeURIComponent(url.pathname.slice(1)),
-      connectionLimit: 5,
-      ssl: url.searchParams.get("ssl") === "true" ? { rejectUnauthorized: true } : undefined,
-    }),
+    adapter: new PrismaMariaDb(getMysqlConnectionOptions(process.env.DATABASE_URL, 5)),
   });
 }
 

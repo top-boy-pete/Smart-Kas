@@ -5,6 +5,43 @@ export async function loadStaffRoles(userId) {
   return apiRequest("staff/roles");
 }
 
+export async function loadAdminAccounts() {
+  return apiRequest("admin/accounts");
+}
+
+export async function setAdminAccountStatus(userId, status, reason) {
+  return apiRequest("admin/account-status", {
+    method: "POST",
+    body: { userId, status, reason },
+  });
+}
+
+export async function loadAdminOrders() {
+  return apiRequest("admin/orders");
+}
+
+export async function loadAdminShipments() {
+  return apiRequest("admin/shipments");
+}
+
+export async function updateAdminShipmentStatus(shipmentId, status, reason, carrier, trackingReference) {
+  return apiRequest("admin/shipment-status", {
+    method: "POST",
+    body: { shipmentId, status, reason, carrier, trackingReference },
+  });
+}
+
+export async function loadAdminCatalogOffers() {
+  return apiRequest("admin/catalog-offers");
+}
+
+export async function moderateAdminOffer(offerId, active, reason) {
+  return apiRequest("admin/catalog-moderation", {
+    method: "POST",
+    body: { offerId, active, reason },
+  });
+}
+
 export async function loadMerchantApplications() {
   const rows = await apiRequest("admin/merchant-applications");
   return Promise.all(rows.map(async row => {

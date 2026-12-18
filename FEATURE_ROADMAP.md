@@ -25,6 +25,7 @@ Status key: checked items are implemented in the root Next.js app; some require 
 - [ ] Order cancellation and refund requests with policy rules.
 - [ ] Customer support and issue/dispute handling.
 - [ ] Order history and downloadable receipts.
+- Persisted customer order history now reads the same master orders, merchant suborders, and shipment updates used by merchant/admin operations; live checkout/order creation and downloadable receipts remain unimplemented.
 - [ ] In-app, SMS, or push notifications for order progress.
 - [ ] Clear, data-backed availability, merchant identity, delivery expectations, fees, and return conditions on each offer.
 

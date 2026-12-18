@@ -1,28 +1,20 @@
+import dotenv from "dotenv";
 import { PrismaClient } from "@prisma/client";
 import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { getMysqlConnectionOptions } from "../src/lib/mysql-connection.js";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config();
 
 const allowedRoles = new Set([
   "merchant_reviewer", "support_agent", "account_manager", "operations_viewer",
   "catalog_reviewer", "finance_reviewer", "finance_approver", "audit_viewer",
+  "technical_control",
 ]);
 
 function createClient() {
-  const rawUrl = process.env.DATABASE_URL;
-  if (!rawUrl) throw new Error("DATABASE_URL is required to grant a staff role.");
-  const url = new URL(rawUrl);
-  if (url.protocol !== "mysql:" || !url.hostname || !url.pathname.slice(1)) {
-    throw new Error("DATABASE_URL must be a complete mysql:// connection string.");
-  }
   return new PrismaClient({
-    adapter: new PrismaMariaDb({
-      host: url.hostname,
-      port: Number(url.port || 3306),
-      user: decodeURIComponent(url.username),
-      password: decodeURIComponent(url.password),
-      database: decodeURIComponent(url.pathname.slice(1)),
-      connectionLimit: 5,
-      ssl: url.searchParams.get("ssl") === "true" ? { rejectUnauthorized: true } : undefined,
-    }),
+    adapter: new PrismaMariaDb(getMysqlConnectionOptions(process.env.DATABASE_URL, 5)),
   });
 }
 

@@ -6,6 +6,9 @@ import {
   mapAuditEvent, prioritizeMerchantQuestions, summarizeMerchantSales,
 } from "@/src/lib/legacy-parity-utils";
 import {
+  canTransitionShipmentStatus, isValidAdminAccountStatus,
+} from "@/src/lib/admin-workflow-utils";
+import {
   assertSameOrigin, requireAccountType, requireStaffRole, requireUser,
 } from "@/src/lib/server-auth";
 
@@ -273,6 +276,45 @@ async function getData(request, path, user) {
     return rows.map(row => ({ id: row.id, subject: row.subject, status: row.status, created_at: row.createdAt, updated_at: row.updatedAt }));
   }
 
+  if (path === "customer/orders") {
+    requireAccountType(user, "consumer");
+    const orders = await prisma.masterOrder.findMany({
+      where: { customerId: user.id },
+      include: {
+        lines: { orderBy: { createdAt: "asc" } },
+        suborders: {
+          include: {
+            merchant: { select: { storeName: true } },
+            shipments: { orderBy: { createdAt: "desc" }, take: 1 },
+          },
+        },
+        events: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return orders.map(order => ({
+      id: order.publicReference,
+      reference: order.publicReference,
+      status: order.status,
+      created_at: order.createdAt,
+      updated_at: order.events[0]?.createdAt || order.createdAt,
+      area: order.deliveryAddressSnapshot?.area || order.deliveryAddressSnapshot?.address?.area || "",
+      items: order.lines.map(line => ({
+        product_id: line.offerId,
+        name: line.productSnapshot?.name || line.offerSnapshot?.name || "Product",
+        category: line.productSnapshot?.category || "",
+        quantity: line.quantityRequested,
+        unit_price_minor_units: line.unitPriceMinorUnits.toString(),
+      })),
+      suborders: order.suborders.map(suborder => ({
+        merchant: suborder.merchant.storeName,
+        status: suborder.status,
+        shipment_status: suborder.shipments[0]?.status || null,
+      })),
+    }));
+  }
+
   if (path === "merchant/products") {
     requireMerchant(user);
     const offers = await prisma.merchantOffer.findMany({
@@ -529,6 +571,106 @@ async function getData(request, path, user) {
       ? a.product_name.localeCompare(b.product_name)
       : a._grossSales > b._grossSales ? -1 : 1);
     return results.map(({ _grossSales, ...result }) => result);
+  }
+
+  if (path === "admin/accounts") {
+    requireStaffRole(user, "account_manager");
+    const rows = await prisma.user.findMany({
+      where: { accountType: { in: ["consumer", "merchant"] }, staffRoles: { none: {} } },
+      include: { merchantProfile: true },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    return rows.map(row => ({
+      id: row.id,
+      full_name: row.fullName,
+      email: row.email,
+      account_type: row.accountType,
+      account_status: row.accountStatus,
+      area: row.merchantProfile ? `${row.merchantProfile.marketName} · Stall ${row.merchantProfile.stallNumber}` : "",
+      merchant_status: row.merchantProfile?.verificationStatus || null,
+      created_at: row.createdAt,
+    }));
+  }
+
+  if (path === "admin/orders") {
+    requireStaffRole(user, "operations_viewer");
+    const rows = await prisma.masterOrder.findMany({
+      include: {
+        customer: { select: { fullName: true } },
+        suborders: { include: { merchant: { select: { storeName: true } } } },
+        payments: { orderBy: { createdAt: "desc" }, take: 1 },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    return rows.map(row => ({
+      id: row.id,
+      reference: row.publicReference,
+      customer: row.customer.fullName,
+      merchant_count: row.suborders.length,
+      payment_status: row.payments[0]?.status || "not started",
+      status: row.status,
+      area: row.deliveryAddressSnapshot?.area || row.deliveryAddressSnapshot?.address?.area || "",
+      created_at: row.createdAt,
+      subtotal_minor_units: row.subtotalMinorUnits.toString(),
+      total_minor_units: (row.subtotalMinorUnits + row.deliveryFeeMinorUnits + row.serviceFeeMinorUnits - row.discountMinorUnits).toString(),
+      suborders: row.suborders.map(suborder => ({
+        id: suborder.id,
+        merchant: suborder.merchant.storeName,
+        status: suborder.status,
+      })),
+    }));
+  }
+
+  if (path === "admin/shipments") {
+    requireStaffRole(user, "operations_viewer");
+    const rows = await prisma.shipment.findMany({
+      include: {
+        suborder: {
+          include: {
+            merchant: { select: { storeName: true } },
+            masterOrder: { include: { customer: { select: { fullName: true } } } },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    return rows.map(row => ({
+      id: row.id,
+      order: row.suborder.masterOrder.publicReference,
+      merchant: row.suborder.merchant.storeName,
+      customer: row.suborder.masterOrder.customer.fullName,
+      area: row.suborder.masterOrder.deliveryAddressSnapshot?.area || row.suborder.masterOrder.deliveryAddressSnapshot?.address?.area || "",
+      status: row.status,
+      carrier: row.carrier,
+      tracking_reference: row.trackingReference,
+      handoff_note: row.merchantHandoffNote,
+      created_at: row.createdAt,
+    }));
+  }
+
+  if (path === "admin/catalog-offers") {
+    requireStaffRole(user, "catalog_reviewer");
+    const rows = await prisma.merchantOffer.findMany({
+      include: {
+        product: { include: { category: { select: { name: true } } } },
+        merchant: { select: { storeName: true, verificationStatus: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+    return rows.map(row => ({
+      id: row.id,
+      product: row.product.name,
+      category: row.product.category?.name || "Uncategorized",
+      merchant: row.merchant.storeName,
+      merchant_status: row.merchant.verificationStatus,
+      quantity: row.availableQuantity,
+      active: row.isActive,
+      product_status: row.product.status,
+    }));
   }
 
   if (path === "admin/merchant-applications") {
@@ -919,6 +1061,90 @@ async function postData(request, path, user, body) {
     return { saved: true };
   }
 
+  if (path === "admin/account-status") {
+    requireStaffRole(user, "account_manager");
+    if (typeof body.userId !== "string" || !isValidAdminAccountStatus(body.status)) fail("Choose a valid account and status.");
+    const reason = cleanText(body.reason, 3, 1000, "Status change reason");
+    if (body.userId === user.id) fail("You cannot change your own account status.", 403);
+    await prisma.$transaction(async tx => {
+      const target = await tx.user.findUnique({ where: { id: body.userId }, include: { staffRoles: true } });
+      if (!target || !["consumer", "merchant"].includes(target.accountType) || target.staffRoles.length) {
+        fail("Customer or merchant account not found.", 404);
+      }
+      if (target.accountStatus === body.status) return;
+      await tx.user.update({ where: { id: target.id }, data: { accountStatus: body.status } });
+      if (body.status === "suspended") await tx.authSession.deleteMany({ where: { userId: target.id } });
+      await writeAudit(tx, user, "accounts", `account_${body.status}`, "user", target.id, {
+        previous_status: target.accountStatus,
+        status: body.status,
+        reason,
+      });
+    });
+    return { saved: true };
+  }
+
+  if (path === "admin/shipment-status") {
+    requireStaffRole(user, "operations_viewer");
+    if (typeof body.shipmentId !== "string" || typeof body.status !== "string") fail("Choose a valid shipment status.");
+    const reason = cleanText(body.reason, 3, 1000, "Shipment update reason");
+    const carrier = body.status === "dispatched" ? cleanText(body.carrier, 2, 120, "Carrier") : null;
+    const trackingReference = body.status === "dispatched" ? cleanText(body.trackingReference, 2, 200, "Tracking reference") : null;
+    await prisma.$transaction(async tx => {
+      const shipment = await tx.shipment.findUnique({ where: { id: body.shipmentId }, include: { suborder: true } });
+      if (!shipment) fail("Shipment not found.", 404);
+      if (!canTransitionShipmentStatus(shipment.status, body.status)) fail(`Shipment cannot move from ${shipment.status} to ${body.status}.`, 409);
+      const updatedAt = new Date();
+      await tx.shipment.update({
+        where: { id: shipment.id },
+        data: {
+          status: body.status,
+          ...(body.status === "delivered" ? { deliveredAt: updatedAt } : {}),
+          ...(body.status === "dispatched" ? { dispatchedAt: updatedAt, carrier, trackingReference } : {}),
+        },
+      });
+      await tx.orderEvent.create({
+        data: {
+          masterOrderId: shipment.suborder.masterOrderId,
+          merchantSuborderId: shipment.suborderId,
+          actorUserId: user.id,
+          eventType: `admin_shipment_${body.status}`,
+          eventData: { reason, carrier, tracking_reference: trackingReference },
+        },
+      });
+      await writeAudit(tx, user, "logistics", "shipment_status_updated", "shipment", shipment.id, {
+        previous_status: shipment.status,
+        status: body.status,
+        reason,
+        carrier,
+        tracking_reference: trackingReference,
+      });
+    });
+    return { saved: true };
+  }
+
+  if (path === "admin/catalog-moderation") {
+    requireStaffRole(user, "catalog_reviewer");
+    if (typeof body.offerId !== "string" || typeof body.active !== "boolean") fail("Choose a valid listing action.");
+    const reason = cleanText(body.reason, 3, 1000, "Moderation reason");
+    await prisma.$transaction(async tx => {
+      const offer = await tx.merchantOffer.findUnique({
+        where: { id: body.offerId },
+        include: { product: true, merchant: true },
+      });
+      if (!offer) fail("Merchant offer not found.", 404);
+      if (body.active && (offer.availableQuantity <= 0 || offer.product.status !== "active" || offer.merchant.verificationStatus !== "verified")) {
+        fail("Only in-stock offers from verified merchants with active products can be restored.", 409);
+      }
+      if (offer.isActive === body.active) return;
+      await tx.merchantOffer.update({ where: { id: offer.id }, data: { isActive: body.active } });
+      await writeAudit(tx, user, "catalog", body.active ? "offer_restored" : "offer_hidden", "merchant_offer", offer.id, {
+        product_id: offer.productId,
+        reason,
+      });
+    });
+    return { saved: true };
+  }
+
   if (path === "admin/merchant-decision") {
     requireStaffRole(user, "merchant_reviewer");
     if (!["verified", "needs_changes", "rejected"].includes(body.decision)) fail("Unsupported merchant review decision.");
@@ -987,7 +1213,7 @@ async function postData(request, path, user, body) {
     const result = await prisma.financialApprovalRequest.create({
       data: { actionType: body.actionType, targetReference: body.reference.trim(), amountMinorUnits: BigInt(body.amountMinorUnits), requestReason: reason, requestedBy: user.id },
     });
-    await prisma.auditEvent.create({ data: { area: "finance", actorUserId: user.id, actorRole: "finance_reviewer", action: "financial_approval_requested", entityType: "financial_approval", entityId: result.id, details: { actionType: body.actionType } } });
+    await prisma.auditEvent.create({ data: { area: "finance", actorUserId: user.id, actorRole: user.staffRoles.map(item => item.role).join(",") || user.accountType, action: "financial_approval_requested", entityType: "financial_approval", entityId: result.id, details: { actionType: body.actionType } } });
     return { id: result.id };
   }
 
